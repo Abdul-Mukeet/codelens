@@ -1,0 +1,1349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeLens Playground</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel2: #1f232d; --line: #2a2f3a; --hover: #262b36;
+    --text: #e6e8ee; --muted: #8a93a6; --faint: #4b5263;
+    --accent: #ffb347; --accent2: #ff7a45; --error: #ff6b6b; --ok: #6bd49a; --info: #82aaff;
+    --err-bg: rgba(255, 107, 107, .16); --cur-bg: rgba(255, 179, 71, .18); --heat: 255, 90, 40;
+    --k: #c792ea; --s: #c3e88d; --n: #f78c6c; --c: #697098; --b: #82aaff; --f: #ffcb6b; --o: #89ddff; --u: #4fd6be;
+    --ghost: #6c7aa0;
+    --shadow: 0 12px 40px rgba(0,0,0,.45);
+    --fs: 14px;
+    --mono: "Cascadia Code", "Consolas", "Menlo", monospace;
+  }
+  [data-theme="light"] {
+    --bg: #ffffff; --panel: #f5f6f8; --panel2: #eceef2; --line: #dde0e6; --hover: #e4e7ec;
+    --text: #1f2430; --muted: #6a7385; --faint: #a3aab8;
+    --err-bg: rgba(220, 50, 50, .12); --cur-bg: rgba(255, 170, 40, .25); --heat: 255, 80, 20;
+    --k: #8e44ad; --s: #2e8b57; --n: #d35400; --c: #9aa0ac; --b: #2962ff; --f: #b8860b; --o: #0277bd; --u: #00897b;
+    --ghost: #8a94b0; --shadow: 0 12px 40px rgba(0,0,0,.18);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font-family: "Segoe UI", system-ui, sans-serif; display: flex; flex-direction: column; }
+
+  /* ---------- header and toolbar ---------- */
+  header { display: flex; align-items: center; gap: 6px; padding: 8px 14px; flex-wrap: wrap;
+           border-bottom: 1px solid var(--line); background: var(--panel); }
+  .logo { font-weight: 700; font-size: 19px; margin-right: 4px; white-space: nowrap; }
+  .logo span { color: var(--accent); }
+  .spacer { flex: 1; }
+  .sep { width: 1px; height: 24px; background: var(--line); margin: 0 2px; }
+  select, button { font: inherit; font-size: 13px; border-radius: 8px; border: 1px solid var(--line);
+                   background: var(--panel2); color: var(--text); padding: 6px 9px; cursor: pointer; white-space: nowrap; }
+  button:hover, select:hover { background: var(--hover); }
+  button.primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #1a1205;
+                   border: none; font-weight: 700; padding: 7px 16px; }
+  button.primary:hover { filter: brightness(1.07); }
+  button.ghost { background: transparent; border-color: transparent; }
+  button.ghost:hover { background: var(--hover); }
+  button.on { background: var(--cur-bg); border-color: var(--accent); color: var(--text); }
+  .badge { font-size: 12px; padding: 4px 9px; border-radius: 99px; background: rgba(107, 212, 154, .15);
+           color: var(--ok); border: 1px solid rgba(107, 212, 154, .4); display: none; cursor: pointer; }
+  .badge.show { display: inline-block; }
+
+  /* ---------- layout ---------- */
+  main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+  .pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .pane + .pane { border-left: 1px solid var(--line); }
+  .pane-title { padding: 5px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: 1px;
+                color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--line);
+                display: flex; gap: 4px; align-items: center; min-height: 36px; flex-wrap: wrap; }
+  .pane-title .name { color: var(--text); text-transform: none; letter-spacing: 0; font-size: 12px; }
+  .pane-title button { font-size: 12px; padding: 3px 8px; text-transform: none; letter-spacing: 0; }
+
+  .challenge-bar { display: none; gap: 10px; align-items: flex-start; padding: 10px 14px;
+                   background: linear-gradient(90deg, rgba(255,179,71,.14), transparent); border-bottom: 1px solid var(--line); font-size: 13px; }
+  .challenge-bar.show { display: flex; }
+  .challenge-bar .ctext { flex: 1; line-height: 1.45; }
+  .challenge-bar b { color: var(--accent); }
+
+  /* ---------- editor: a transparent textarea over a highlighted <pre> ---------- */
+  .editor { flex: 1; display: flex; min-height: 0; background: var(--bg); position: relative; }
+  .gutter { padding: 12px 0; min-width: 48px; text-align: right; color: var(--faint); font: var(--fs)/1.6 var(--mono);
+            user-select: none; overflow: hidden; background: var(--bg); border-right: 1px solid var(--line); }
+  .gutter div { padding: 0 10px 0 8px; }
+  .gutter .err { color: var(--error); font-weight: 700; }
+  .gutter .cur { color: var(--accent); font-weight: 700; }
+  .gutter .t-pass { color: var(--ok); font-weight: 700; }
+  .gutter .t-fail { color: var(--error); font-weight: 700; }
+  .code-wrap { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+  #highlight, #code { position: absolute; inset: 0; margin: 0; padding: 12px 14px;
+                      font: var(--fs)/1.6 var(--mono); white-space: pre; tab-size: 4;
+                      font-variant-ligatures: none; letter-spacing: 0; }
+  #highlight { overflow: hidden; pointer-events: none; color: var(--text); }
+  #highlight .line { display: block; margin: 0 -14px; padding: 0 14px; min-height: 1.6em; }
+  #highlight .line.err { background: var(--err-bg); box-shadow: inset 3px 0 var(--error); }
+  #highlight .line.cur { background: var(--cur-bg); box-shadow: inset 3px 0 var(--accent); }
+  #highlight .line.pick { background: rgba(130, 170, 255, .16); box-shadow: inset 3px 0 var(--info); }
+  #highlight .ghost { color: var(--ghost); font-style: italic; margin-left: 2.5em; }
+  #highlight .ghost .times { opacity: .7; }
+  #code { resize: none; border: none; outline: none; background: transparent; color: transparent;
+          caret-color: var(--text); overflow: auto; }
+  #code::selection { background: rgba(130, 170, 255, .35); color: transparent; }
+  #code[readonly] { cursor: default; }
+  .tk-k { color: var(--k); font-weight: 600; } .tk-s { color: var(--s); } .tk-n { color: var(--n); }
+  .tk-c { color: var(--c); font-style: italic; } .tk-b { color: var(--b); } .tk-f { color: var(--f); }
+  .tk-o { color: var(--o); } .tk-v { color: var(--n); font-weight: 600; } .tk-u { color: var(--u); font-weight: 600; }
+
+  .input-box { border-top: 1px solid var(--line); }
+  .input-box textarea { width: 100%; height: 58px; resize: vertical; border: none; outline: none;
+                        background: var(--bg); color: var(--text); padding: 8px 14px; font: 13px/1.5 var(--mono); }
+
+  /* ---------- output side ---------- */
+  .tab { background: none; border: none; color: var(--muted); padding: 4px 8px; border-radius: 6px;
+         font-size: 11px !important; text-transform: uppercase !important; letter-spacing: 1px !important; }
+  .tab.active { color: var(--text); background: var(--panel2); }
+  .tab .count { font-size: 10px; padding: 0 5px; border-radius: 99px; margin-left: 3px; background: var(--panel2); }
+  .tab .count.bad { background: var(--err-bg); color: var(--error); }
+  .tab .count.good { background: rgba(107,212,154,.15); color: var(--ok); }
+  .out { flex: 1; margin: 0; padding: 12px 16px; overflow: auto; font: var(--fs)/1.6 var(--mono); white-space: pre-wrap; }
+  .err-text { color: var(--error); cursor: pointer; }
+  .err-text:hover { text-decoration: underline; }
+  .hint { white-space: normal; font: 14px/1.5 "Segoe UI", sans-serif; margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+          background: rgba(130, 170, 255, .1); border: 1px solid rgba(130, 170, 255, .3); }
+  .hint b { color: var(--info); }
+  .hint[dir=rtl] { text-align: left; }
+  .muted { color: var(--muted); }
+  table.vars { border-collapse: collapse; width: 100%; font: var(--fs)/1.5 var(--mono); white-space: normal; }
+  table.vars th { text-align: left; font: 600 11px "Segoe UI", sans-serif; text-transform: uppercase;
+                  letter-spacing: 1px; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  table.vars td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; word-break: break-word; }
+  table.vars td:first-child { color: var(--b); font-weight: 600; }
+  table.vars .link { cursor: pointer; text-decoration: underline dotted; }
+  .mini { font: 12px "Segoe UI", sans-serif; padding: 2px 8px; border-radius: 6px; }
+  .type { font: 11px "Segoe UI", sans-serif; padding: 1px 7px; border-radius: 99px; background: var(--panel2); color: var(--muted); }
+  .section-label { font: 600 11px "Segoe UI", sans-serif; text-transform: uppercase; letter-spacing: 1px;
+                   color: var(--muted); margin: 14px 0 6px; white-space: normal; }
+  .section-label:first-child { margin-top: 0; }
+  .why { white-space: normal; padding: 8px 0 4px; }
+  .why ul { list-style: none; margin: 0; padding-left: 18px; border-left: 1px dashed var(--line); }
+  .why > ul { padding-left: 0; border-left: none; }
+  .why li { margin: 4px 0; }
+  .why .node { display: inline-block; padding: 2px 8px; border-radius: 6px; background: var(--panel2); cursor: pointer; }
+  .why .node:hover { outline: 1px solid var(--info); }
+  .why .from { color: var(--muted); font: 12px "Segoe UI", sans-serif; margin: 0 6px; }
+  .history { white-space: normal; }
+  .history button { margin: 2px 4px 2px 0; font-family: var(--mono); font-size: 12px; }
+  .history button.here { border-color: var(--accent); background: var(--cur-bg); }
+  .tests .t { white-space: normal; padding: 8px 10px; border-radius: 8px; margin-bottom: 6px; background: var(--panel); cursor: pointer; }
+  .tests .t .msg { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .score { font: 700 20px "Segoe UI", sans-serif; margin-bottom: 10px; white-space: normal; }
+  .explain .row { display: flex; gap: 10px; padding: 6px 8px; border-radius: 8px; cursor: pointer; white-space: normal;
+                  font: 14px/1.5 "Segoe UI", sans-serif; }
+  .explain .row:hover { background: var(--panel2); }
+  .explain .ln { font-family: var(--mono); color: var(--muted); min-width: 34px; text-align: right; }
+
+  /* visualisation: lists as boxes and the call tree */
+  .vis-list { margin: 6px 0 16px; white-space: normal; }
+  .vis-name { color: var(--b); font-weight: 600; margin-bottom: 4px; }
+  .boxes { display: flex; flex-wrap: wrap; gap: 4px; }
+  .box { min-width: 42px; text-align: center; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+         transition: transform .35s ease, background .35s ease; }
+  .box .v { padding: 6px 8px; font-weight: 600; }
+  .box .i { font-size: 10px; color: var(--muted); border-top: 1px solid var(--line); }
+  .box.chg { background: rgba(255,179,71,.25); border-color: var(--accent); animation: pop .45s ease; }
+  .box.new { background: rgba(107,212,154,.2); border-color: var(--ok); animation: pop .45s ease; }
+  @keyframes pop { 0% { transform: scale(.6) translateY(-8px); } 60% { transform: scale(1.12); } 100% { transform: none; } }
+  .tree { white-space: normal; font-size: 13px; }
+  .tree ul { list-style: none; margin: 0; padding-left: 20px; border-left: 1px solid var(--line); }
+  .tree > ul { padding-left: 0; border-left: none; }
+  .tree li { margin: 3px 0; }
+  .tree .call { display: inline-block; padding: 2px 8px; border-radius: 6px; background: var(--panel2); animation: pop .35s ease; }
+  .tree .call.active { background: var(--cur-bg); outline: 1px solid var(--accent); }
+  .tree .call.done { opacity: .8; }
+  .tree .res { color: var(--ok); }
+
+  .status { padding: 6px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line);
+            background: var(--panel); display: flex; gap: 14px; }
+  .status.ok .state { color: var(--ok); } .status.bad .state { color: var(--error); }
+
+  /* ---------- step-by-step bar ---------- */
+  .stepbar { display: none; align-items: center; gap: 6px; padding: 8px 12px; background: var(--panel2);
+             border-bottom: 1px solid var(--line); font-size: 13px; flex-wrap: wrap; }
+  .stepbar.show { display: flex; }
+  .stepbar input[type=range] { flex: 1; min-width: 80px; accent-color: var(--accent); }
+  .stepbar .info { min-width: 150px; font-variant-numeric: tabular-nums; }
+
+  /* ---------- modals, drawers, toast, tour ---------- */
+  .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; z-index: 50;
+              align-items: center; justify-content: center; }
+  .backdrop.show { display: flex; }
+  .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
+           width: min(500px, 92vw); max-height: 80vh; display: flex; flex-direction: column; }
+  .modal h3 { margin: 0; padding: 16px 18px 6px; font-size: 16px; }
+  .modal .body { padding: 8px 18px; overflow: auto; font-size: 14px; line-height: 1.5; }
+  .modal .actions { padding: 12px 18px 16px; display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+  .modal input[type=text] { width: 100%; font: inherit; padding: 8px 10px; border-radius: 8px;
+                            border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .prog { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .prog .pname { flex: 1; font-weight: 600; } .prog .pdate { color: var(--muted); font-size: 12px; }
+
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 94vw); background: var(--panel);
+            border-left: 1px solid var(--line); box-shadow: var(--shadow); z-index: 40; transform: translateX(105%);
+            transition: transform .25s ease; display: flex; flex-direction: column; }
+  .drawer.show { transform: none; }
+  .drawer .head { display: flex; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .drawer .head h3 { margin: 0; flex: 1; }
+  .drawer .content { overflow: auto; padding: 4px 18px 24px; font-size: 14px; line-height: 1.55; }
+  .drawer h4 { margin: 18px 0 6px; color: var(--accent); }
+  .drawer pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+                font: 13px/1.5 var(--mono); overflow: auto; margin: 6px 0; }
+  .drawer code { font-family: var(--mono); font-size: 13px; background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
+  .drawer .try { font-size: 12px; padding: 3px 8px; margin-bottom: 4px; }
+  .drawer table.vars td + td { font-family: "Segoe UI", system-ui, sans-serif; color: var(--text); font-weight: 400; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0; cursor: pointer; background: var(--panel2); }
+  .card:hover { border-color: var(--accent); }
+  .card .top { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+  .card .lvl { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--bg); color: var(--muted); }
+  .card .done { margin-left: auto; color: var(--ok); }
+  .card p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+
+  .toast { position: fixed; bottom: 46px; left: 50%; transform: translateX(-50%) translateY(20px); opacity: 0;
+           background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 13px;
+           transition: all .2s ease; z-index: 70; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+
+  .tour-shade { position: fixed; z-index: 80; border-radius: 10px; pointer-events: none;
+                box-shadow: 0 0 0 9999px rgba(0,0,0,.6); transition: all .25s ease; display: none; }
+  .tour-box { position: fixed; z-index: 81; width: 300px; background: var(--panel); border: 1px solid var(--line);
+              border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); display: none; font-size: 14px; }
+  .tour-box h4 { margin: 0 0 6px; color: var(--accent); }
+  .tour-box p { margin: 0 0 12px; line-height: 1.5; }
+  .tour-box .row { display: flex; align-items: center; gap: 8px; }
+  .tour-box .count { flex: 1; color: var(--muted); font-size: 12px; }
+
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+                              .pane + .pane { border-left: none; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">🔍 Code<span>Lens</span></div>
+  <select id="examples" title="Load an example program"><option value="">Examples…</option></select>
+  <div class="sep"></div>
+  <button id="btn-new" title="Start a new empty program">＋ New</button>
+  <button id="btn-save" title="Save in this browser (Ctrl+S)">💾 Save</button>
+  <button id="btn-open" title="Open a saved program or upload a .lens file">📂 Open</button>
+  <button id="btn-download" title="Download as a .lens file">⬇</button>
+  <button id="btn-share" title="Copy a link that opens this code">🔗 Share</button>
+  <button id="btn-live" title="Code together with someone else, live">👥 Live</button>
+  <span class="badge" id="room-badge" title="Live room — click for the invite link"></span>
+  <button id="btn-challenges" title="Coding challenges with hidden tests">🏆 Challenges</button>
+  <div class="spacer"></div>
+  <button class="ghost" id="btn-smaller" title="Smaller text">A−</button>
+  <button class="ghost" id="btn-bigger" title="Bigger text">A+</button>
+  <button class="ghost" id="btn-theme" title="Light / dark theme">🌙</button>
+  <button class="ghost" id="btn-lang" title="Show hints in Roman Urdu">اردو</button>
+  <button class="ghost" id="btn-docs" title="Language guide">📖 Docs</button>
+  <button class="ghost" id="btn-tour" title="Show the welcome tour">❔</button>
+  <div class="sep"></div>
+  <button id="btn-step" title="Run one statement at a time, with time travel">⏯ Step</button>
+  <button class="primary" id="btn-run" title="Run (Ctrl+Enter)">▶ Run</button>
+</header>
+
+<main>
+  <section class="pane" id="editor-pane">
+    <div class="pane-title">Code <span class="name" id="prog-name"></span>
+      <span class="spacer"></span>
+      <button id="btn-livevals" title="Show each line's value as you type">👁 Live values</button>
+      <button id="btn-heat" title="Colour lines by how often they ran">🔥 Heatmap</button>
+    </div>
+    <div class="challenge-bar" id="challenge-bar">
+      <div class="ctext"><b id="ch-title"></b> <span class="lvl muted" id="ch-level"></span><br><span id="ch-task"></span></div>
+      <button class="primary" id="ch-check">✔ Check</button>
+      <button class="ghost" id="ch-close" title="Leave the challenge">✕</button>
+    </div>
+    <div class="editor">
+      <div class="gutter" id="gutter"></div>
+      <div class="code-wrap">
+        <pre id="highlight" aria-hidden="true"></pre>
+        <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"
+                  aria-label="CodeLens code editor"></textarea>
+      </div>
+    </div>
+    <div class="input-box" id="input-pane">
+      <div class="pane-title">Program input <span class="muted" style="text-transform:none;letter-spacing:0">— one answer per line, for input()</span></div>
+      <textarea id="input" spellcheck="false" placeholder="Type answers here, one per line"></textarea>
+    </div>
+  </section>
+
+  <section class="pane" id="output-pane">
+    <div class="pane-title" id="tabs">
+      <button class="tab active" data-tab="output">Output</button>
+      <button class="tab" data-tab="vars">Variables</button>
+      <button class="tab" data-tab="tests">Tests<span class="count" id="tests-count" hidden></span></button>
+      <button class="tab" data-tab="explain">Explain</button>
+      <button class="tab" data-tab="visual">Visual</button>
+      <button class="tab" data-tab="tokens">Tokens</button>
+      <button class="tab" data-tab="ast">Tree</button>
+    </div>
+    <div class="stepbar" id="stepbar">
+      <button id="st-first" title="First step">⏮</button>
+      <button id="st-prev" title="Back one step (←)">◀</button>
+      <button id="st-play" title="Play / pause">▶ Play</button>
+      <button id="st-next" title="Forward one step (→)">▶|</button>
+      <button id="st-last" title="Last step">⏭</button>
+      <input type="range" id="st-range" min="0" max="0" value="0" title="Drag to travel through time">
+      <span class="info" id="st-info"></span>
+      <button id="st-exit" title="Leave step mode (Esc)">✕ Exit</button>
+    </div>
+    <div class="out" id="out"></div>
+    <div class="status" id="status"><span class="state">Ready</span><span id="stat-time"></span><span id="stat-steps"></span></div>
+  </section>
+</main>
+
+<!-- Save dialog -->
+<div class="backdrop" id="save-modal">
+  <div class="modal">
+    <h3>Save program</h3>
+    <div class="body"><input type="text" id="save-name" placeholder="Program name" maxlength="60"></div>
+    <div class="actions"><button data-close>Cancel</button><button class="primary" id="save-confirm">Save</button></div>
+  </div>
+</div>
+
+<!-- Open dialog -->
+<div class="backdrop" id="open-modal">
+  <div class="modal">
+    <h3>Open a program</h3>
+    <div class="body" id="prog-list"></div>
+    <div class="actions">
+      <input type="file" id="upload" accept=".lens,.spk,.txt" hidden>
+      <button id="btn-upload">⬆ Upload .lens file</button>
+      <div class="spacer"></div>
+      <button data-close>Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Share dialog -->
+<div class="backdrop" id="share-modal">
+  <div class="modal">
+    <h3 id="share-title">Share this program</h3>
+    <div class="body">
+      <p class="muted" id="share-text" style="margin-top:0"></p>
+      <input type="text" id="share-link" readonly>
+    </div>
+    <div class="actions">
+      <button id="room-leave" hidden>Leave live room</button>
+      <div class="spacer"></div>
+      <button data-close>Close</button><button class="primary" id="share-copy">Copy link</button>
+    </div>
+  </div>
+</div>
+
+<!-- Docs drawer -->
+<aside class="drawer" id="docs">
+  <div class="head"><h3>📖 CodeLens language guide</h3><button class="ghost" data-drawer-close>✕</button></div>
+  <div class="content" id="docs-content"></div>
+</aside>
+
+<!-- Challenges drawer -->
+<aside class="drawer" id="challenges">
+  <div class="head"><h3>🏆 Challenges</h3><button class="ghost" data-drawer-close>✕</button></div>
+  <div class="content">
+    <p class="muted">Pick a challenge, write the function in the editor, then press <b>✔ Check</b>. Hidden tests decide if it's right.</p>
+    <div id="challenge-list"></div>
+  </div>
+</aside>
+
+<div class="toast" id="toast"></div>
+<div class="tour-shade" id="tour-shade"></div>
+<div class="tour-box" id="tour-box">
+  <h4 id="tour-title"></h4><p id="tour-text"></p>
+  <div class="row"><span class="count" id="tour-count"></span>
+    <button class="ghost" id="tour-skip">Skip</button><button class="primary" id="tour-next">Next</button></div>
+</div>
+
+<script>
+/* =========================================================================
+   CodeLens Playground front end
+   ========================================================================= */
+const $ = (id) => document.getElementById(id);
+const code = $("code"), highlight = $("highlight"), gutter = $("gutter"), out = $("out");
+
+const store = {               // localStorage can be missing or blocked, so every use is wrapped
+  get(key, fallback) { try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} },
+};
+
+const KEYWORDS = new Set(["let", "fn", "return", "if", "else", "while", "for", "in", "and", "or", "not", "test", "expect",
+  "rakho", "kaam", "wapas", "agar", "warna", "jab_tak", "har", "mein", "aur", "ya", "nahi", "jaanch", "umeed"]);
+const VALUES = new Set(["true", "false", "nil", "sach", "jhoot", "khali"]);
+const BUILTINS = new Set(["print", "len", "range", "push", "pop", "str", "num", "type", "input", "to",
+  "likho", "lambai", "ginti", "daalo", "nikalo", "lafz", "adad", "qisam", "pucho"]);
+const UNITS = new Set(["mm", "cm", "m", "km", "g", "kg", "s", "min", "h", "day", "rs"]);
+const STARTER = `# Welcome to CodeLens! Write code here and press Run (Ctrl+Enter).
+fn greet(name) {
+    return "Hello, " + name + "!";
+}
+
+print(greet("CS50"));
+
+let squares = [];
+for (i in range(1, 6)) {
+    push(squares, i * i);
+}
+print("Squares:", squares);
+
+let trip = 480 km / 7 h;      # numbers can have units!
+print("Speed:", trip);
+`;
+
+let result = null;              // last response from /run
+let currentTab = "output";
+let errorLine = null;           // line to mark red
+let pickLine = null;            // line picked from Explain / Tests / Why
+let currentName = store.get("codelens.currentName", "");
+let step = null;                // {trace, calls, index, timer, historyVar} while in step mode
+let liveValues = store.get("codelens.liveValues", false);
+let heatmap = store.get("codelens.heatmap", false);
+let hintLang = store.get("codelens.hintLang", "en");
+let openWhy = null;             // variable whose "why?" tree is open
+let challenge = null;           // the challenge being worked on
+let checkResult = null;         // last challenge check
+
+function escapeHtml(text) {
+  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/* ---------- syntax highlighting ---------- */
+function highlightLine(line) {
+  const pattern = /(#.*$)|("(?:[^"\\]|\\.)*"?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)|(==|!=|<=|>=|[+\-*\/%=<>])/g;
+  let html = "", last = 0, match, afterNumber = false;
+  while ((match = pattern.exec(line))) {
+    const gap = line.slice(last, match.index);
+    html += escapeHtml(gap);
+    const [text, comment, string, number, word, op] = match;
+    let cls = "";
+    if (comment) cls = "tk-c";
+    else if (string) cls = "tk-s";
+    else if (number) cls = "tk-n";
+    else if (op) cls = "tk-o";
+    else if (word) {
+      if (afterNumber && /^\s*$/.test(gap) && UNITS.has(word)) cls = "tk-u";
+      else if (KEYWORDS.has(word)) cls = "tk-k";
+      else if (VALUES.has(word)) cls = "tk-v";
+      else if (BUILTINS.has(word)) cls = "tk-b";
+      else if (/^\s*\(/.test(line.slice(match.index + text.length))) cls = "tk-f";
+    }
+    afterNumber = !!number;
+    html += cls ? `<span class="${cls}">${escapeHtml(text)}</span>` : escapeHtml(text);
+    last = match.index + text.length;
+  }
+  return html + escapeHtml(line.slice(last));
+}
+
+function testMarks() {                       // line -> "pass" / "fail" for the gutter
+  const marks = {};
+  const tests = (checkResult && !step) ? [] : (result && result.tests) || [];
+  for (const t of tests) marks[t.line] = marks[t.line] === "fail" || !t.passed ? "fail" : "pass";
+  return marks;
+}
+
+function render() {
+  const lines = code.value.split("\n");
+  const current = step ? step.trace[step.index].line : null;
+  const counts = (heatmap && result && result.line_counts) || null;
+  const maxCount = counts ? Math.max(1, ...Object.values(counts)) : 1;
+  const values = (liveValues && result && result.line_values) || null;
+  const marks = testMarks();
+  highlight.innerHTML = lines.map((line, i) => {
+    const n = i + 1;
+    const cls = n === current ? " cur" : n === errorLine ? " err" : n === pickLine ? " pick" : "";
+    let style = "";
+    if (counts && counts[n] && !cls) {
+      // log scale, so a line that ran 1,000 times stands out without hiding the others
+      const heat = 0.05 + 0.4 * Math.log(1 + counts[n]) / Math.log(1 + Math.max(maxCount, 20));
+      style = ` style="background: rgba(var(--heat), ${heat.toFixed(2)})"`;
+    }
+    let ghost = "";
+    if (values && values[n] !== undefined) {
+      const times = counts && counts[n] > 1 ? ` <span class="times">×${counts[n]}</span>` : "";
+      ghost = `<span class="ghost">${escapeHtml(values[n])}${times}</span>`;
+    } else if (counts && counts[n]) {
+      ghost = `<span class="ghost">${counts[n]}×</span>`;
+    }
+    return `<span class="line${cls}"${style}>${highlightLine(line) || " "}${ghost}</span>`;
+  }).join("") + "<span class='line'> </span><span class='line'> </span>";
+  gutter.innerHTML = lines.map((_, i) => {
+    const n = i + 1;
+    let cls = n === current ? "cur" : n === errorLine ? "err" : marks[n] ? "t-" + marks[n] : "";
+    const title = counts && counts[n] ? ` title="ran ${counts[n]} time${counts[n] > 1 ? "s" : ""}"` :
+                  marks[n] ? ` title="test ${marks[n] === "pass" ? "passed" : "failed"}"` : "";
+    const label = marks[n] ? (marks[n] === "pass" ? "✓ " : "✗ ") + n : n;
+    return `<div class="${cls}"${title}>${label}</div>`;
+  }).join("") + "<div>&nbsp;</div><div>&nbsp;</div>";
+  syncScroll();
+}
+
+function syncScroll() {
+  highlight.scrollTop = code.scrollTop;
+  highlight.scrollLeft = code.scrollLeft;
+  gutter.scrollTop = code.scrollTop;
+}
+
+function setCode(text, name = "", keepChallenge = false) {
+  exitStep();
+  if (!keepChallenge) closeChallenge();
+  code.value = text;
+  errorLine = null; pickLine = null; result = null; openWhy = null; checkResult = null;
+  currentName = name;
+  store.set("codelens.currentName", name);
+  updateName();
+  codeChanged(true);
+  show();
+  code.scrollTop = 0;
+}
+
+function updateName() { $("prog-name").textContent = currentName ? "— " + currentName : ""; }
+
+let liveTimer = null;
+function codeChanged(fromProgram = false) {
+  if (errorLine) errorLine = null;
+  pickLine = null;
+  store.set("codelens.draft", code.value);
+  render();
+  if (!fromProgram) roomLocalEdit();
+  if (liveValues && !step) {
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(() => runCode(true), 650);
+  }
+}
+code.addEventListener("input", () => codeChanged());
+code.addEventListener("scroll", syncScroll);
+
+/* ---------- auto-closing brackets/quotes and auto-indent ---------- */
+const PAIRS = { "(": ")", "[": "]", "{": "}", '"': '"' };
+
+function insertText(text) {
+  // execCommand keeps the browser's undo history working; setRangeText is the fallback
+  if (!document.execCommand("insertText", false, text)) {
+    code.setRangeText(text, code.selectionStart, code.selectionEnd, "end");
+    code.dispatchEvent(new Event("input"));
+  }
+}
+
+code.addEventListener("keydown", (e) => {
+  if (code.readOnly || e.ctrlKey || e.metaKey || e.altKey) return;
+  const start = code.selectionStart, end = code.selectionEnd;
+  const before = code.value[start - 1], after = code.value[start];
+
+  if (e.key === "Tab") {
+    e.preventDefault();
+    insertText("    ");
+  } else if (PAIRS[e.key] && !(e.key === '"' && after === '"')) {
+    e.preventDefault();
+    const selected = code.value.slice(start, end);
+    insertText(e.key + selected + PAIRS[e.key]);
+    code.selectionStart = start + 1;
+    code.selectionEnd = start + 1 + selected.length;
+  } else if ((e.key === ")" || e.key === "]" || e.key === "}" || e.key === '"') && after === e.key && start === end) {
+    e.preventDefault();                               // step over the closing character
+    code.selectionStart = code.selectionEnd = start + 1;
+  } else if (e.key === "Backspace" && start === end && before && PAIRS[before] === after) {
+    e.preventDefault();                               // delete an empty pair together
+    code.selectionStart = start - 1; code.selectionEnd = start + 1;
+    insertText("");
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    const lineStart = code.value.lastIndexOf("\n", start - 1) + 1;
+    const indent = code.value.slice(lineStart, start).match(/^\s*/)[0];
+    if (before === "{" && after === "}") {
+      insertText("\n" + indent + "    " + "\n" + indent);
+      code.selectionStart = code.selectionEnd = start + 1 + indent.length + 4;
+    } else {
+      insertText("\n" + indent + (before === "{" ? "    " : ""));
+    }
+  }
+});
+
+/* ---------- running code ---------- */
+async function callServer(trace) {
+  const response = await fetch("/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: code.value, input: $("input").value, trace }),
+  });
+  if (!response.ok) throw new Error("server error " + response.status);
+  return response.json();
+}
+
+let runCounter = 0;
+async function runCode(quiet = false) {
+  if (!quiet) exitStep();
+  if (step) return;
+  const runId = ++runCounter;
+  if (!quiet) setStatus("", "Running…");
+  let data;
+  try {
+    data = await callServer(false);
+  } catch {
+    if (quiet) return;
+    data = { output: [], error: "could not reach the CodeLens server — is it still running?", variables: [], tokens: [], ast: "", tests: [], explain: [] };
+  }
+  if (runId !== runCounter || step) return;          // a newer run has started
+  result = data;
+  checkResult = null;
+  errorLine = result.error_line;
+  setStatus(result.error ? "bad" : "ok", result.error ? "✖ Finished with an error" : "✔ Finished successfully", result.steps !== undefined ? result : null);
+  updateTestCount();
+  render();
+  if (!quiet && result.tests && result.tests.length && !result.error && currentTab === "output" && !result.output.length) selectTab("tests");
+  show();
+  if (errorLine && !quiet) scrollToLine(errorLine);
+}
+
+function setStatus(kind, text, data) {
+  $("status").className = "status " + kind;
+  $("status").querySelector(".state").textContent = text;
+  $("stat-time").textContent = data ? `⏱ ${data.time_ms} ms` : "";
+  $("stat-steps").textContent = data ? `👣 ${data.steps.toLocaleString()} steps` : "";
+}
+
+function updateTestCount() {
+  const badge = $("tests-count");
+  const tests = checkResult ? checkResult.tests : (result && result.tests) || [];
+  if (!tests.length) { badge.hidden = true; return; }
+  const passed = tests.filter(t => t.passed).length;
+  badge.hidden = false;
+  badge.textContent = `${passed}/${tests.length}`;
+  badge.className = "count " + (passed === tests.length ? "good" : "bad");
+}
+
+/* ---------- the output panel and its tabs ---------- */
+function errorHtml(message, hint, hintUr) {
+  let html = `<span class="err-text" id="err-link" title="Jump to the line">✖ Error: ${escapeHtml(message)}</span>`;
+  const text = hintLang === "ur" && hintUr ? hintUr : hint;
+  if (text) html += `<div class="hint"><b>💡 ${hintLang === "ur" ? "Mashwara" : "Hint"}:</b> ${escapeHtml(text)}</div>`;
+  return html;
+}
+
+function varsTable(rows, opts = {}) {
+  if (!rows.length) return `<span class="muted">No variables yet.</span>`;
+  let html = `<table class="vars"><tr><th>Name</th><th>Type</th><th>Value</th>${opts.why || opts.history ? "<th></th>" : ""}</tr>`;
+  for (const [name, type, value] of rows) {
+    let extra = "";
+    if (opts.why && result.why && result.why[name]) extra = `<td><button class="mini" data-why="${escapeHtml(name)}">why?</button></td>`;
+    else if (opts.history && type !== "function") extra = `<td><button class="mini" data-history="${escapeHtml(name)}">history</button></td>`;
+    else if (opts.why || opts.history) extra = "<td></td>";
+    html += `<tr><td>${escapeHtml(name)}</td><td><span class="type">${escapeHtml(type)}</span></td><td>${escapeHtml(value)}</td>${extra}</tr>`;
+    if (opts.why && openWhy === name) html += `<tr><td colspan="4">${whyHtml(result.why[name])}</td></tr>`;
+    if (opts.history && step.historyVar === name) html += `<tr><td colspan="4">${historyHtml(name)}</td></tr>`;
+  }
+  return html + `</table>`;
+}
+
+/* "why?": where a value came from */
+function whyHtml(node) {
+  if (!node) return "";
+  const describe = (n) => `<span class="node" data-line="${n.line}" title="Jump to line ${n.line}">${escapeHtml(n.name)} = ${escapeHtml(n.value)}</span>` +
+    `<span class="from">line ${n.line}${n.note ? " · " + escapeHtml(n.note) : ""}${n.from.length ? " · made from:" : ""}</span>`;
+  const tree = (n) => `<li>${describe(n)}${n.from.length ? "<ul>" + n.from.map(tree).join("") + "</ul>" : ""}</li>`;
+  return `<div class="why"><ul>${tree(node)}</ul></div>`;
+}
+
+/* time travel: every value a variable had, with a jump button for each */
+function historyOf(name) {
+  const changes = [];
+  let previous;
+  step.trace.forEach((record, i) => {
+    const row = record.vars.find(r => r[0] === name);
+    const value = row ? row[2] : undefined;
+    if (value !== previous && value !== undefined) changes.push({ i, line: record.line, value });
+    previous = value;
+  });
+  return changes;
+}
+function historyHtml(name) {
+  const changes = historyOf(name);
+  const here = changes.filter(c => c.i <= step.index).pop();
+  return `<div class="history"><span class="muted" style="font-family:inherit">${escapeHtml(name)} over time — click to travel there:</span><br>` +
+    changes.map(c => `<button class="${c === here ? "here" : ""}" data-goto="${c.i}" title="step ${c.i + 1}${c.line ? ", line " + c.line : ""}">${escapeHtml(c.value)}</button>`).join("→") + `</div>`;
+}
+
+function testsHtml() {
+  const data = checkResult || result;
+  const tests = (data && data.tests) || [];
+  let html = "";
+  if (checkResult) {
+    const all = checkResult.passed === checkResult.total;
+    html += `<div class="score">${all ? "🎉 Challenge solved!" : "🏆 Challenge score"} ${checkResult.passed} / ${checkResult.total}</div>`;
+    if (checkResult.error) html += errorHtml(checkResult.error, checkResult.hint) + "<br>";
+  }
+  if (!tests.length) {
+    return html + `<span class="muted">No tests yet. Write tests next to your code, like this:\n\n` +
+      `fn add(a, b) { return a + b; }\n\ntest "adds numbers" {\n    expect add(2, 3) == 5;\n}\n\nThen press ▶ Run. Or try a 🏆 Challenge.</span>`;
+  }
+  const passed = tests.filter(t => t.passed).length;
+  if (!checkResult) html += `<div class="score">${passed === tests.length ? "✅" : "❌"} ${passed} of ${tests.length} tests passed</div>`;
+  html += `<div class="tests">` + tests.map(t =>
+    `<div class="t" ${t.line ? `data-line="${t.line}"` : ""}>${t.passed ? "✅" : "❌"} <b>${escapeHtml(t.name)}</b>` +
+    (t.passed ? "" : `<div class="msg">${escapeHtml(t.message)}</div>`) + `</div>`).join("") + `</div>`;
+  return html;
+}
+
+function explainHtml() {
+  if (!result) return `<span class="muted">Press ▶ Run and each line will be explained in plain English.</span>`;
+  if (!result.explain || !result.explain.length) return result.error ? errorHtml(result.error, result.hint, result.hint_ur) : `<span class="muted">Nothing to explain.</span>`;
+  return `<div class="explain">` + result.explain.map(e =>
+    `<div class="row" data-line="${e.line}"><span class="ln">${e.line}</span><span>${escapeHtml(e.text)}</span></div>`).join("") + `</div>`;
+}
+
+/* visual: lists drawn as boxes, and the tree of function calls */
+function listsHtml(vars, previousVars) {
+  const lists = vars.filter(row => row[3]);
+  if (!lists.length) return `<span class="muted">No lists to draw yet.</span>`;
+  return lists.map(([name, , , items]) => {
+    const before = previousVars ? (previousVars.find(r => r[0] === name) || [])[3] : null;
+    const boxes = items.map((item, i) => {
+      let cls = "";
+      if (before) cls = i >= before.length ? "new" : before[i] !== item ? "chg" : "";
+      return `<div class="box ${cls}"><div class="v">${escapeHtml(item)}</div><div class="i">${i}</div></div>`;
+    }).join("");
+    return `<div class="vis-list"><div class="vis-name">${escapeHtml(name)} <span class="type">${items.length} items</span></div><div class="boxes">${boxes || '<span class="muted">(empty)</span>'}</div></div>`;
+  }).join("");
+}
+function callTreeHtml(calls, at) {
+  const visible = calls.filter(c => c.start <= at);
+  if (!visible.length) return `<span class="muted">No function calls yet.</span>`;
+  const children = {};
+  for (const c of visible) (children[c.parent] = children[c.parent] || []).push(c);
+  const node = (c) => {
+    const done = c.end !== null && c.end <= at;
+    const label = `${escapeHtml(c.name)}(${c.args.map(escapeHtml).join(", ")})` + (done ? ` <span class="res">→ ${escapeHtml(c.result)}</span>` : " …");
+    const kids = children[c.id] ? `<ul>${children[c.id].map(node).join("")}</ul>` : "";
+    return `<li><span class="call ${done ? "done" : "active"}">${label}</span>${kids}</li>`;
+  };
+  return `<div class="tree"><ul>${(children[null] || []).map(node).join("")}</ul></div>`;
+}
+function visualHtml() {
+  if (step) {
+    const record = step.trace[step.index];
+    const previous = step.index > 0 ? step.trace[step.index - 1] : null;
+    return `<div class="section-label">Lists ${record.line ? "before line " + record.line : "at the end"}</div>` +
+      listsHtml(record.vars, previous && previous.vars) +
+      `<div class="section-label">Function calls</div>` +
+      (step.calls && step.calls.length ? callTreeHtml(step.calls, step.index) : `<span class="muted">This program doesn't call any of its own functions.</span>`);
+  }
+  if (!result) return `<span class="muted">Press ⏯ Step to watch lists change and the call tree grow, one step at a time.</span>`;
+  return `<div class="section-label">Lists at the end</div>${listsHtml(result.variables || [])}` +
+    `<div class="hint">Press <b>⏯ Step</b> to watch the lists change and the function-call tree grow, step by step.</div>`;
+}
+
+function show() {
+  if (step) return showStep();
+  if (currentTab === "tests") { out.innerHTML = testsHtml(); return; }
+  if (currentTab === "explain") { out.innerHTML = explainHtml(); return; }
+  if (currentTab === "visual") { out.innerHTML = visualHtml(); return; }
+  if (!result) { out.innerHTML = `<span class="muted">Press ▶ Run to see the output, or ⏯ Step to travel through your program one statement at a time.</span>`; return; }
+  if (currentTab === "tokens") { out.textContent = (result.tokens || []).join("\n"); return; }
+  if (currentTab === "ast") { out.textContent = result.ast || ""; return; }
+  if (currentTab === "vars") {
+    out.innerHTML = `<div class="muted" style="white-space:normal;margin-bottom:8px;font-family:inherit">Press <b>why?</b> to see where a value came from.</div>` +
+      varsTable(result.variables || [], { why: true }) +
+      (result.error ? `<div class="section-label">Stopped by an error</div>${errorHtml(result.error, result.hint, result.hint_ur)}` : "");
+    return;
+  }
+  let html = result.output.map(escapeHtml).join("\n");
+  if (result.error) html += (result.output.length ? "\n" : "") + errorHtml(result.error, result.hint, result.hint_ur);
+  if (result.tests && result.tests.length) {
+    const passed = result.tests.filter(t => t.passed).length;
+    html += `\n<span class="${passed === result.tests.length ? "muted" : "err-text"}" data-tab-link="tests">🧪 ${passed} of ${result.tests.length} tests passed — see the Tests tab</span>`;
+  }
+  out.innerHTML = html || `<span class="muted">(no output)</span>`;
+}
+
+out.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-why],[data-history],[data-goto],[data-line],[data-tab-link],#err-link");
+  if (!el) return;
+  if (el.id === "err-link") { if (errorLine) scrollToLine(errorLine, true); return; }
+  if (el.dataset.why) { openWhy = openWhy === el.dataset.why ? null : el.dataset.why; show(); return; }
+  if (el.dataset.history) { step.historyVar = step.historyVar === el.dataset.history ? null : el.dataset.history; show(); return; }
+  if (el.dataset.goto) { stopPlay(); goStep(+el.dataset.goto); return; }
+  if (el.dataset.tabLink) { selectTab(el.dataset.tabLink); return; }
+  if (el.dataset.line) { pickLine = +el.dataset.line; render(); scrollToLine(pickLine); }
+});
+
+function selectTab(name) {
+  currentTab = name;
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+  show();
+}
+document.querySelectorAll(".tab").forEach(tab => tab.onclick = () => selectTab(tab.dataset.tab));
+
+function scrollToLine(n, focus) {
+  const lineHeight = parseFloat(getComputedStyle(code).lineHeight);
+  const target = (n - 1) * lineHeight - code.clientHeight / 2 + lineHeight;
+  if ((n - 1) * lineHeight < code.scrollTop || n * lineHeight > code.scrollTop + code.clientHeight) code.scrollTop = Math.max(0, target);
+  syncScroll();
+  if (focus) {
+    const lines = code.value.split("\n");
+    const pos = lines.slice(0, n - 1).join("\n").length + (n > 1 ? 1 : 0);
+    code.focus();
+    code.setSelectionRange(pos, pos + lines[n - 1].length);
+  }
+}
+
+/* ---------- step-by-step mode and time travel ---------- */
+async function startStep() {
+  exitStep();
+  setStatus("", "Preparing step-by-step run…");
+  try {
+    result = await callServer(true);
+  } catch {
+    setStatus("bad", "✖ Server not reachable");
+    return;
+  }
+  checkResult = null;
+  updateTestCount();
+  if (!result.trace || result.trace.length < 2) {           // nothing ran (e.g. a syntax error)
+    errorLine = result.error_line;
+    setStatus(result.error ? "bad" : "ok", result.error ? "✖ The program has an error" : "Nothing to step through", result);
+    render(); show();
+    return;
+  }
+  step = { trace: result.trace, calls: result.calls || [], index: 0, timer: null, historyVar: null };
+  errorLine = null;
+  code.readOnly = true;
+  $("stepbar").classList.add("show");
+  $("st-range").max = step.trace.length - 1;
+  setStatus(result.error ? "bad" : "ok",
+    `Step mode — ${result.trace.length - 1} steps${result.trace_truncated ? " (first 2,000 shown)" : ""}`, result);
+  goStep(0);
+}
+
+function goStep(i) {
+  if (!step) return;
+  step.index = Math.max(0, Math.min(step.trace.length - 1, i));
+  $("st-range").value = step.index;
+  const record = step.trace[step.index];
+  const last = step.index === step.trace.length - 1;
+  $("st-info").textContent = last ? `Finished · step ${step.index} of ${step.trace.length - 1}`
+                                  : `Step ${step.index + 1} of ${step.trace.length - 1} · line ${record.line}`;
+  errorLine = last && result.error_line ? result.error_line : null;
+  render();
+  if (record.line) scrollToLine(record.line);
+  showStep();
+  if (last) stopPlay();
+}
+
+function showStep() {
+  const record = step.trace[step.index];
+  const last = step.index === step.trace.length - 1;
+  if (currentTab === "visual") { out.innerHTML = visualHtml(); return; }
+  if (currentTab === "tests" || currentTab === "explain" || currentTab === "tokens" || currentTab === "ast") {
+    if (currentTab === "tests") out.innerHTML = testsHtml();
+    else if (currentTab === "explain") out.innerHTML = explainHtml();
+    else out.textContent = currentTab === "tokens" ? result.tokens.join("\n") : result.ast;
+    return;
+  }
+  const lines = result.output.slice(0, record.out).map(escapeHtml).join("\n");
+  out.innerHTML =
+    `<div class="section-label">${last ? "Final variables" : "Variables before line " + record.line + " runs"} · press history to time-travel</div>` +
+    varsTable(record.vars, { history: true }) +
+    (currentTab === "vars" ? "" : `<div class="section-label">Output so far</div>` +
+      (lines || `<span class="muted">(nothing printed yet)</span>`)) +
+    (last && result.error ? "\n" + errorHtml(result.error, result.hint, result.hint_ur) : "");
+}
+
+function stopPlay() {
+  if (step && step.timer) { clearInterval(step.timer); step.timer = null; }
+  $("st-play").textContent = "▶ Play";
+}
+
+function togglePlay() {
+  if (!step) return;
+  if (step.timer) return stopPlay();
+  if (step.index === step.trace.length - 1) goStep(0);
+  $("st-play").textContent = "⏸ Pause";
+  step.timer = setInterval(() => goStep(step.index + 1), 600);
+}
+
+function exitStep() {
+  if (!step) return;
+  stopPlay();
+  step = null;
+  code.readOnly = false;
+  $("stepbar").classList.remove("show");
+  errorLine = result ? result.error_line : null;
+  render(); show();
+}
+
+$("st-first").onclick = () => goStep(0);
+$("st-prev").onclick = () => { stopPlay(); goStep(step.index - 1); };
+$("st-next").onclick = () => { stopPlay(); goStep(step.index + 1); };
+$("st-last").onclick = () => { stopPlay(); goStep(step.trace.length - 1); };
+$("st-play").onclick = togglePlay;
+$("st-range").oninput = (e) => { stopPlay(); goStep(+e.target.value); };
+$("st-exit").onclick = exitStep;
+
+/* ---------- live values, heatmap and hint language ---------- */
+function syncToggles() {
+  $("btn-livevals").classList.toggle("on", liveValues);
+  $("btn-heat").classList.toggle("on", heatmap);
+  $("btn-lang").classList.toggle("on", hintLang === "ur");
+  $("btn-lang").textContent = hintLang === "ur" ? "اردو ✓" : "اردو";
+}
+$("btn-livevals").onclick = () => {
+  liveValues = !liveValues; store.set("codelens.liveValues", liveValues); syncToggles();
+  if (liveValues && !result) runCode(true); else render();
+  toast(liveValues ? "Live values on — each line shows its value as you type" : "Live values off");
+};
+$("btn-heat").onclick = () => {
+  heatmap = !heatmap; store.set("codelens.heatmap", heatmap); syncToggles();
+  if (heatmap && !result) runCode(true); else render();
+  toast(heatmap ? "Heatmap on — hotter lines ran more often" : "Heatmap off");
+};
+$("btn-lang").onclick = () => {
+  hintLang = hintLang === "ur" ? "en" : "ur"; store.set("codelens.hintLang", hintLang); syncToggles(); show();
+  toast(hintLang === "ur" ? "Mashwaray ab Roman Urdu mein" : "Hints in English");
+};
+
+/* ---------- font size and theme ---------- */
+let fontSize = store.get("codelens.fontSize", 14);
+function applyFont() {
+  document.documentElement.style.setProperty("--fs", fontSize + "px");
+  store.set("codelens.fontSize", fontSize);
+  render();
+}
+$("btn-smaller").onclick = () => { fontSize = Math.max(10, fontSize - 1); applyFont(); toast(`Text size ${fontSize}px`); };
+$("btn-bigger").onclick = () => { fontSize = Math.min(26, fontSize + 1); applyFont(); toast(`Text size ${fontSize}px`); };
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  $("btn-theme").textContent = theme === "light" ? "🌙" : "☀️";
+  $("btn-theme").title = theme === "light" ? "Dark theme" : "Light theme";
+  store.set("codelens.theme", theme);
+}
+$("btn-theme").onclick = () => applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+
+/* ---------- toast, dialogs and drawers ---------- */
+let toastTimer;
+function toast(message) {
+  const el = $("toast");
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2000);
+}
+function openModal(id) { $(id).classList.add("show"); }
+function closeModals() { document.querySelectorAll(".backdrop").forEach(m => m.classList.remove("show")); }
+document.querySelectorAll(".backdrop").forEach(m => m.addEventListener("click", (e) => {
+  if (e.target === m || e.target.hasAttribute("data-close")) closeModals();
+}));
+function openDrawer(id) {
+  document.querySelectorAll(".drawer").forEach(d => d.classList.toggle("show", d.id === id && !d.classList.contains("show")));
+}
+function closeDrawers() { document.querySelectorAll(".drawer").forEach(d => d.classList.remove("show")); }
+document.querySelectorAll("[data-drawer-close]").forEach(b => b.onclick = closeDrawers);
+
+/* ---------- save, open, download and upload ---------- */
+function savedPrograms() { return store.get("codelens.programs", {}); }
+
+$("btn-save").onclick = () => {
+  $("save-name").value = currentName || "my-program";
+  openModal("save-modal");
+  setTimeout(() => $("save-name").select(), 30);
+};
+function confirmSave() {
+  const name = $("save-name").value.trim();
+  if (!name) return $("save-name").focus();
+  const programs = savedPrograms();
+  programs[name] = { code: code.value, saved: new Date().toISOString() };
+  store.set("codelens.programs", programs);
+  currentName = name; store.set("codelens.currentName", name); updateName();
+  closeModals();
+  toast(`Saved "${name}"`);
+}
+$("save-confirm").onclick = confirmSave;
+$("save-name").addEventListener("keydown", (e) => { if (e.key === "Enter") confirmSave(); });
+
+function renderProgramList() {
+  const programs = savedPrograms();
+  const names = Object.keys(programs).sort((a, b) => programs[b].saved.localeCompare(programs[a].saved));
+  const list = $("prog-list");
+  if (!names.length) { list.innerHTML = `<p class="muted">No saved programs yet. Use 💾 Save, or upload a .lens file.</p>`; return; }
+  list.innerHTML = "";
+  for (const name of names) {
+    const row = document.createElement("div");
+    row.className = "prog";
+    row.innerHTML = `<span class="pname"></span><span class="pdate">${new Date(programs[name].saved).toLocaleString()}</span>
+                     <button data-act="open">Open</button><button data-act="delete" title="Delete">🗑</button>`;
+    row.querySelector(".pname").textContent = name;
+    row.querySelector('[data-act="open"]').onclick = () => { setCode(programs[name].code, name); closeModals(); toast(`Opened "${name}"`); };
+    row.querySelector('[data-act="delete"]').onclick = () => {
+      const all = savedPrograms(); delete all[name]; store.set("codelens.programs", all); renderProgramList();
+      toast(`Deleted "${name}"`);
+    };
+    list.appendChild(row);
+  }
+}
+$("btn-open").onclick = () => { renderProgramList(); openModal("open-modal"); };
+
+$("btn-download").onclick = () => {
+  const blob = new Blob([code.value], { type: "text/plain" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = (currentName || "program").replace(/[^\w\- ]/g, "").trim().replace(/\s+/g, "_") + ".lens";
+  document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  toast("Downloaded " + link.download);
+};
+
+$("btn-upload").onclick = () => $("upload").click();
+async function loadFile(file) {
+  if (file.size > 50000) { toast("That file is too big (max 50 KB)"); return; }
+  setCode(await file.text(), file.name.replace(/\.(lens|spk|txt)$/i, ""));
+  closeModals();
+  toast(`Loaded ${file.name}`);
+}
+$("upload").onchange = async (e) => { if (e.target.files[0]) await loadFile(e.target.files[0]); e.target.value = ""; };
+code.addEventListener("dragover", (e) => e.preventDefault());
+code.addEventListener("drop", (e) => {
+  const file = e.dataTransfer.files[0];
+  if (!file) return;
+  e.preventDefault();
+  loadFile(file);
+});
+
+/* ---------- share link ---------- */
+function encodeCode(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = ""; bytes.forEach(b => binary += String.fromCharCode(b));
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function decodeCode(encoded) {
+  const binary = atob(encoded.replace(/-/g, "+").replace(/_/g, "/"));
+  return new TextDecoder().decode(Uint8Array.from(binary, c => c.charCodeAt(0)));
+}
+function showShare(title, text, link, inRoom) {
+  $("share-title").textContent = title;
+  $("share-text").textContent = text;
+  $("share-link").value = link;
+  $("room-leave").hidden = !inRoom;
+  openModal("share-modal");
+  setTimeout(() => $("share-link").select(), 30);
+}
+$("btn-share").onclick = () => showShare("Share this program",
+  "Anyone who opens this link sees a copy of your code, ready to run (the CodeLens server must be running for them).",
+  location.origin + location.pathname + "#code=" + encodeCode(code.value), false);
+$("share-copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("share-link").value); toast("Link copied!"); }
+  catch { $("share-link").select(); toast("Press Ctrl+C to copy the selected link"); }
+};
+function loadFromLink() {
+  const match = location.hash.match(/^#code=([\w-]+)$/);
+  if (!match) return false;
+  try { setCode(decodeCode(match[1]), "shared program"); toast("Loaded the shared program"); }
+  catch { toast("That share link is broken"); return false; }
+  history.replaceState(null, "", location.pathname + location.search);
+  return true;
+}
+
+/* ---------- live collaboration ---------- */
+const clientId = Math.random().toString(36).slice(2, 10);
+let room = null;                 // {id, version, pushTimer, pending, pollTimer}
+
+function roomLink() { return location.origin + location.pathname + "?room=" + room.id; }
+
+async function startRoom() {
+  if (room) { showRoomInfo(); return; }
+  try {
+    const reply = await (await fetch("/rooms", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                  body: JSON.stringify({ code: code.value }) })).json();
+    joinRoom(reply.id, reply.version);
+    showRoomInfo();
+  } catch { toast("Could not start a live room"); }
+}
+
+function joinRoom(id, version = 0) {
+  room = { id, version, pushTimer: null, pending: false, pollTimer: null };
+  history.replaceState(null, "", location.pathname + "?room=" + id);
+  room.pollTimer = setInterval(pollRoom, 1000);
+  pollRoom();
+}
+
+function showRoomInfo() {
+  showShare("👥 Live room " + room.id,
+    "Send this link to a friend. Everyone with it edits the same code, live. (On another computer they need to reach this one: start CodeLens with  python project.py --web --share  and swap 127.0.0.1 for this computer's IP address.)",
+    roomLink(), true);
+}
+
+async function pollRoom() {
+  if (!room) return;
+  try {
+    const response = await fetch(`/rooms/${room.id}?client=${clientId}&since=${room.version}`);
+    if (response.status === 404) { leaveRoom(); toast("The live room has closed"); return; }
+    const reply = await response.json();
+    updateRoomBadge(reply.users);
+    if (reply.code !== undefined && !room.pending && !step && reply.version > room.version) {
+      room.version = reply.version;
+      if (reply.code !== code.value) applyRemoteCode(reply.code);
+    }
+  } catch {}
+}
+
+function applyRemoteCode(text) {
+  const start = code.selectionStart, end = code.selectionEnd, scroll = code.scrollTop;
+  code.value = text;
+  code.setSelectionRange(Math.min(start, text.length), Math.min(end, text.length));
+  code.scrollTop = scroll;
+  codeChanged(true);
+}
+
+function roomLocalEdit() {
+  if (!room) return;
+  room.pending = true;
+  clearTimeout(room.pushTimer);
+  room.pushTimer = setTimeout(async () => {
+    try {
+      const reply = await (await fetch(`/rooms/${room.id}`, { method: "POST", headers: { "Content-Type": "application/json" },
+                                                             body: JSON.stringify({ code: code.value, client: clientId }) })).json();
+      room.version = reply.version;
+      updateRoomBadge(reply.users);
+    } catch {}
+    if (room) room.pending = false;
+  }, 300);
+}
+
+function updateRoomBadge(users) {
+  const badge = $("room-badge");
+  badge.textContent = `● live · ${users} online`;
+  badge.classList.add("show");
+  $("btn-live").classList.add("on");
+}
+
+function leaveRoom() {
+  if (!room) return;
+  clearInterval(room.pollTimer);
+  clearTimeout(room.pushTimer);
+  room = null;
+  $("room-badge").classList.remove("show");
+  $("btn-live").classList.remove("on");
+  history.replaceState(null, "", location.pathname);
+  closeModals();
+}
+$("btn-live").onclick = startRoom;
+$("room-badge").onclick = showRoomInfo;
+$("room-leave").onclick = () => { leaveRoom(); toast("You left the live room"); };
+
+/* ---------- challenges ---------- */
+let challengeList = [];
+function solvedChallenges() { return store.get("codelens.solved", {}); }
+
+async function loadChallenges() {
+  try { challengeList = await (await fetch("/challenges")).json(); } catch { challengeList = []; }
+}
+function renderChallenges() {
+  const solved = solvedChallenges();
+  const done = challengeList.filter(c => solved[c.id]).length;
+  $("challenge-list").innerHTML = `<div class="score">${done} / ${challengeList.length} solved</div>` + challengeList.map(c =>
+    `<div class="card" data-challenge="${c.id}"><div class="top">${escapeHtml(c.title)} <span class="lvl">${c.level}</span>` +
+    `${solved[c.id] ? '<span class="done">✔ solved</span>' : ""}</div><p>${escapeHtml(c.task)}</p></div>`).join("");
+}
+$("btn-challenges").onclick = async () => {
+  if (!challengeList.length) await loadChallenges();
+  renderChallenges();
+  openDrawer("challenges");
+};
+$("challenge-list").onclick = (e) => {
+  const card = e.target.closest("[data-challenge]");
+  if (!card) return;
+  const c = challengeList.find(x => x.id === card.dataset.challenge);
+  setCode(c.starter, "challenge: " + c.title.toLowerCase());
+  challenge = c;
+  $("ch-title").textContent = "🏆 " + c.title;
+  $("ch-level").textContent = c.level;
+  $("ch-task").textContent = c.task;
+  $("challenge-bar").classList.add("show");
+  closeDrawers();
+  code.focus();
+};
+function closeChallenge() {
+  challenge = null;
+  $("challenge-bar").classList.remove("show");
+}
+$("ch-close").onclick = () => { closeChallenge(); checkResult = null; updateTestCount(); render(); show(); };
+$("ch-check").onclick = async () => {
+  if (!challenge) return;
+  exitStep();
+  setStatus("", "Checking with hidden tests…");
+  try {
+    checkResult = await (await fetch(`/challenges/${challenge.id}/check`, { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code.value }) })).json();
+  } catch { setStatus("bad", "✖ Server not reachable"); return; }
+  const all = checkResult.passed === checkResult.total;
+  setStatus(all ? "ok" : "bad", all ? "🎉 All hidden tests passed" : `${checkResult.passed} of ${checkResult.total} hidden tests passed`);
+  if (all) {
+    const solved = solvedChallenges(); solved[challenge.id] = true; store.set("codelens.solved", solved);
+    toast("🎉 Challenge solved!");
+  }
+  updateTestCount();
+  selectTab("tests");
+};
+
+/* ---------- docs drawer ---------- */
+const DOCS = [
+  ["Variables", "Create a variable with <code>let</code>, then change it with <code>=</code>.", 'let name = "Ali";\nlet age = 20;\nage = age + 1;\nprint(name, age);'],
+  ["Types", "Numbers, quantities (numbers with units), strings, booleans, <code>nil</code> and lists.", 'print(type(3.5), type(2 km), type("hi"), type(true), type(nil), type([1, 2]));'],
+  ["Operators", "Maths: <code>+ - * / %</code> · compare: <code>== != &lt; &gt; &lt;= &gt;=</code> · logic: <code>and or not</code>. <code>+</code> also joins strings and lists.", 'print(7 + 3 * 2, 10 % 3, 9 / 2);\nprint(5 > 3 and not false);\nprint("ab" + "cd", [1] + [2, 3]);'],
+  ["If / else", "Brackets around the condition, braces around the body.", 'let marks = 72;\nif (marks >= 80) {\n    print("A");\n} else if (marks >= 60) {\n    print("B");\n} else {\n    print("C");\n}'],
+  ["Loops", "<code>while (condition) { }</code> and <code>for (item in list) { }</code>. <code>range(a, b)</code> makes a list of numbers. CodeLens stops loops that can never end and tells you why.", 'for (i in range(1, 4)) {\n    print("for", i);\n}\nlet n = 3;\nwhile (n > 0) {\n    print("while", n);\n    n = n - 1;\n}'],
+  ["Functions", "Define with <code>fn</code>, send a value back with <code>return</code>. Recursion works.", 'fn square(x) {\n    return x * x;\n}\nfn fact(n) {\n    if (n <= 1) { return 1; }\n    return n * fact(n - 1);\n}\nprint(square(9), fact(6));'],
+  ["Lists", "Make with <code>[ ]</code>, read and change items with <code>list[index]</code>. Negative indexes count from the end.", 'let xs = [10, 20, 30];\nxs[0] = 5;\npush(xs, 40);\nprint(xs, xs[-1], len(xs), pop(xs));'],
+  ["Closures", "A function remembers the variables around it, even after the outer function has finished.", 'fn make_counter() {\n    let count = 0;\n    fn next() { count = count + 1; return count; }\n    return next;\n}\nlet c = make_counter();\nc(); c();\nprint(c());'],
+  ["Units", "Write a unit after a number: <code>mm cm m km g kg s min h day rs</code>. CodeLens converts between them and stops you adding things that don't match. <code>to(value, \"unit\")</code> converts.", 'let speed = 120 km / 90 min;\nprint(speed, to(speed, "km/h"));\nprint(5 km + 250 m, 1500 m > 1 km);\nlet fare = 25 rs / 1 km;\nprint(fare * 40 km);'],
+  ["Tests", "Write <code>test \"name\" { expect ...; }</code> next to your code. Results appear in the Tests tab and next to the line numbers.", 'fn add(a, b) { return a + b; }\ntest "adds" {\n    expect add(2, 3) == 5;\n}\ntest "fails on purpose" {\n    expect add(2, 2) == 5;\n}'],
+  ["Roman Urdu", "Every keyword has an Urdu name: <code>rakho</code> (let), <code>kaam</code> (fn), <code>wapas</code> (return), <code>agar</code> / <code>warna</code> (if / else), <code>jab_tak</code> (while), <code>har ... mein</code> (for ... in), <code>sach</code> / <code>jhoot</code>, <code>aur</code> / <code>ya</code> / <code>nahi</code>, and <code>likho</code> (print), <code>lambai</code> (len), <code>ginti</code> (range), <code>pucho</code> (input). The اردو button shows hints in Roman Urdu.", 'rakho naam = "Ali";\nagar (lambai(naam) > 2) {\n    likho("Salam", naam);\n} warna {\n    likho("?");\n}'],
+  ["Input", "<code>input(prompt)</code> reads the next line from the <b>Program input</b> box. Use <code>num()</code> to turn it into a number.", 'let name = input("Name: ");\nprint("Hi " + name);'],
+];
+const BUILTIN_DOCS = [
+  ["print(a, b, …)", "show values, separated by spaces"], ["len(x)", "length of a string or list"],
+  ["range(n) / range(a, b) / range(a, b, step)", "list of numbers"], ["push(list, value)", "add to the end of a list"],
+  ["pop(list)", "remove and return the last item"], ["str(x)", "turn any value into text"],
+  ["num(x)", "turn text into a number"], ["type(x)", "the type's name, e.g. \"number\""], ["input(prompt)", "read a line of input"],
+  ["to(value, \"unit\")", "convert units, or give a number a unit"],
+];
+const LENS_DOCS = [
+  ["👁 Live values", "every line shows the value it produced, updated as you type (with ×N when a line ran many times)"],
+  ["🔥 Heatmap", "lines are coloured by how often they ran"],
+  ["⏯ Step + history", "travel back and forth through time; press history on a variable to see every value it had"],
+  ["Variables → why?", "shows which lines and variables a value was made from"],
+  ["Visual", "lists drawn as boxes that change, plus the tree of function calls"],
+  ["Explain", "each line described in plain English"],
+  ["💡 Hints", "errors explain what went wrong and how to fix it, in English or Roman Urdu"],
+  ["👥 Live", "edit the same code with a friend at the same time"],
+  ["🏆 Challenges", "small tasks checked by hidden tests"],
+];
+function buildDocs() {
+  let html = `<p class="muted">Statements end with <code>;</code>, blocks use <code>{ }</code>, and <code>#</code> starts a comment. Press <b>Try it</b> to load any example.</p>`;
+  html += `<h4>Seeing inside your code</h4><table class="vars">` +
+    LENS_DOCS.map(([f, d]) => `<tr><td style="font-family:inherit;white-space:nowrap">${f}</td><td style="font-family:inherit;color:var(--text);font-weight:400">${d}</td></tr>`).join("") + `</table>`;
+  DOCS.forEach(([title, text, example], i) => {
+    html += `<h4>${title}</h4><div>${text}</div><pre>${escapeHtml(example)}</pre><button class="try" data-example="${i}">Try it ▸</button>`;
+  });
+  html += `<h4>Built-in functions</h4><table class="vars">` +
+    BUILTIN_DOCS.map(([f, d]) => `<tr><td>${escapeHtml(f)}</td><td style="font-family:inherit;color:var(--text);font-weight:400">${escapeHtml(d)}</td></tr>`).join("") + `</table>`;
+  html += `<h4>Keyboard shortcuts</h4><table class="vars">
+    <tr><td>Ctrl + Enter</td><td style="font-family:inherit;color:var(--text);font-weight:400">run</td></tr>
+    <tr><td>Ctrl + S</td><td style="font-family:inherit;color:var(--text);font-weight:400">save</td></tr>
+    <tr><td>← / →</td><td style="font-family:inherit;color:var(--text);font-weight:400">back / forward in step mode</td></tr>
+    <tr><td>Esc</td><td style="font-family:inherit;color:var(--text);font-weight:400">close a panel or leave step mode</td></tr></table>`;
+  $("docs-content").innerHTML = html;
+  $("docs-content").querySelectorAll(".try").forEach(btn => btn.onclick = () => {
+    const [title, , example] = DOCS[+btn.dataset.example];
+    setCode(example + "\n", "docs: " + title.toLowerCase());
+    closeDrawers();
+    runCode();
+  });
+}
+$("btn-docs").onclick = () => openDrawer("docs");
+
+/* ---------- welcome tour ---------- */
+const TOUR = [
+  ["editor-pane", "Write CodeLens code here", "Your code is coloured as you type. Brackets and quotes close themselves, and Enter keeps your indentation."],
+  ["btn-run", "Run your program", "Press ▶ Run or Ctrl+Enter. If something goes wrong, the line turns red and a 💡 hint explains how to fix it."],
+  ["btn-livevals", "See values as you type", "👁 Live values shows what each line produced, right next to it. 🔥 Heatmap colours the lines that ran most."],
+  ["btn-step", "Travel through time", "⏯ Step runs one statement at a time. Drag the slider back and forth, and press history on any variable."],
+  ["tabs", "Look inside", "Variables shows every value (press why? to see where it came from). Tests, Explain, Visual, Tokens and Tree show the rest."],
+  ["btn-challenges", "Practise", "Solve challenges checked by hidden tests, or write your own tests with test and expect."],
+  ["btn-live", "Code together", "👥 Live gives you a link: everyone who opens it edits the same code at the same time."],
+  ["btn-docs", "Learn the language", "The guide covers everything, including units like 5 km and Roman-Urdu keywords, with examples you can run."],
+];
+let tourIndex = -1;
+function showTour(i) {
+  tourIndex = i;
+  if (i >= TOUR.length) return endTour();
+  const [targetId, title, text] = TOUR[i];
+  const rect = $(targetId).getBoundingClientRect();
+  const shade = $("tour-shade"), box = $("tour-box");
+  Object.assign(shade.style, { display: "block", left: rect.left - 6 + "px", top: rect.top - 6 + "px",
+                               width: rect.width + 12 + "px", height: rect.height + 12 + "px" });
+  $("tour-title").textContent = title;
+  $("tour-text").textContent = text;
+  $("tour-count").textContent = `${i + 1} of ${TOUR.length}`;
+  $("tour-next").textContent = i === TOUR.length - 1 ? "Done" : "Next";
+  box.style.display = "block";
+  const boxWidth = 300, boxHeight = box.offsetHeight;
+  let top = rect.bottom + 14;
+  if (top + boxHeight > innerHeight - 10) top = Math.max(10, rect.top - boxHeight - 14);
+  if (rect.height > innerHeight * 0.5) top = Math.min(innerHeight - boxHeight - 10, rect.top + 40);
+  let left = Math.min(Math.max(10, rect.left + rect.width / 2 - boxWidth / 2), innerWidth - boxWidth - 10);
+  Object.assign(box.style, { top: top + "px", left: left + "px" });
+}
+function endTour() {
+  tourIndex = -1;
+  $("tour-shade").style.display = "none";
+  $("tour-box").style.display = "none";
+  store.set("codelens.toured", true);
+}
+$("tour-next").onclick = () => showTour(tourIndex + 1);
+$("tour-skip").onclick = endTour;
+$("btn-tour").onclick = () => { closeDrawers(); showTour(0); };
+addEventListener("resize", () => { if (tourIndex >= 0) showTour(tourIndex); });
+
+/* ---------- buttons and keyboard ---------- */
+$("btn-run").onclick = () => runCode();
+$("btn-step").onclick = startStep;
+$("btn-new").onclick = () => { setCode("", ""); code.focus(); toast("New program"); };
+
+document.addEventListener("keydown", (e) => {
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && e.key === "Enter") { e.preventDefault(); challenge ? $("ch-check").click() : runCode(); }
+  else if (ctrl && (e.key === "s" || e.key === "S")) { e.preventDefault(); $("btn-save").click(); }
+  else if (e.key === "Escape") {
+    if (tourIndex >= 0) endTour();
+    else if (document.querySelector(".backdrop.show")) closeModals();
+    else if (document.querySelector(".drawer.show")) closeDrawers();
+    else exitStep();
+  } else if (step && document.activeElement !== $("input") && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+    e.preventDefault(); stopPlay(); goStep(step.index + (e.key === "ArrowRight" ? 1 : -1));
+  }
+});
+
+/* ---------- examples ---------- */
+let examples = {};
+fetch("/examples").then(r => r.json()).then(data => {
+  examples = data;
+  for (const name of Object.keys(data)) {
+    const option = document.createElement("option");
+    option.value = name; option.textContent = name;
+    $("examples").appendChild(option);
+  }
+}).catch(() => {});
+$("examples").onchange = (e) => {
+  const name = e.target.value;
+  if (!name) return;
+  setCode(examples[name], name);
+  if (name === "guess") $("input").value = "50\n25\n37";
+  e.target.value = "";
+};
+
+/* ---------- start up ---------- */
+applyTheme(store.get("codelens.theme", "dark"));
+syncToggles();
+applyFont();
+buildDocs();
+const roomId = new URLSearchParams(location.search).get("room");
+if (roomId && /^[\w-]{4,20}$/.test(roomId)) {
+  code.value = "";
+  joinRoom(roomId, 0);
+  toast("Joined live room " + roomId);
+} else if (!loadFromLink()) {
+  code.value = store.get("codelens.draft", STARTER);
+  updateName();
+}
+render();
+show();
+if (liveValues || heatmap) runCode(true);
+if (!store.get("codelens.toured", false) && !roomId) setTimeout(() => showTour(0), 400);
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+# CodeLens Roman-Urdu mein bhi likhi ja sakti hai
+# rakho = let, kaam = fn, wapas = return, agar = if, warna = else,
+# jab_tak = while, har ... mein = for ... in, likho = print
+
+kaam salam(naam) {
+    wapas "Assalam o Alaikum, " + naam + "!";
+}
+
+likho(salam("Ali"));
+
+rakho marks = [85, 62, 47, 91];
+har (m mein marks) {
+    agar (m >= 80) { likho(m, "- shabash!"); }
+    warna agar (m >= 50) { likho(m, "- theek hai"); }
+    warna { likho(m, "- mehnat karein"); }
+}
+
+rakho ginti_wala = 3;
+jab_tak (ginti_wala > 0) {
+    likho("Ulti ginti:", ginti_wala);
+    ginti_wala = ginti_wala - 1;
+}

@@ -1,0 +1,34 @@
+# Bubble sort and binary search, written entirely in CodeLens
+fn bubble_sort(items) {
+    let n = len(items);
+    let swapped = true;
+    while (swapped) {
+        swapped = false;
+        for (i in range(1, n)) {
+            if (items[i - 1] > items[i]) {
+                let temp = items[i];
+                items[i] = items[i - 1];
+                items[i - 1] = temp;
+                swapped = true;
+            }
+        }
+    }
+    return items;
+}
+
+fn binary_search(items, target) {
+    let low = 0;
+    let high = len(items) - 1;
+    while (low <= high) {
+        let mid = (low + high) - (low + high) % 2;
+        mid = mid / 2;
+        if (items[mid] == target) { return mid; }
+        if (items[mid] < target) { low = mid + 1; } else { high = mid - 1; }
+    }
+    return -1;
+}
+
+let numbers = bubble_sort([42, 7, 19, 3, 88, 25, 61, 1]);
+print("Sorted:", numbers);
+print("Index of 61:", binary_search(numbers, 61));
+print("Index of 100:", binary_search(numbers, 100));

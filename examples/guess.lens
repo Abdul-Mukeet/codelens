@@ -1,0 +1,12 @@
+# Interactive number guessing game (uses input)
+let secret = 37;
+let tries = 0;
+let guess = -1;
+print("I'm thinking of a number between 1 and 100.");
+while (guess != secret) {
+    guess = num(input("Your guess: "));
+    tries = tries + 1;
+    if (guess < secret) { print("Too low!"); }
+    else if (guess > secret) { print("Too high!"); }
+}
+print("Correct! You took " + str(tries) + " tries.");

@@ -1,0 +1,28 @@
+# Built-in tests: write checks right next to your code
+fn is_even(n) {
+    return n % 2 == 0;
+}
+
+fn biggest(numbers) {
+    let best = numbers[0];
+    for (n in numbers) {
+        if (n > best) { best = n; }
+    }
+    return best;
+}
+
+test "is_even works" {
+    expect is_even(4);
+    expect not is_even(7);
+}
+
+test "biggest finds the largest number" {
+    expect biggest([3, 9, 2]) == 9;
+    expect biggest([-5, -1, -8]) == -1;
+}
+
+test "this test fails on purpose" {
+    expect biggest([1, 2, 3]) == 2;
+}
+
+print("Program finished - see the test results.");

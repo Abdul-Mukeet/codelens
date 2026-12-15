@@ -1,0 +1,14 @@
+# Numbers with units: CodeLens checks that the units make sense
+let distance = 480 km;        # Faisalabad to Murree (about)
+let time = 7 h;
+let speed = distance / time;
+print("Average speed:", speed);
+print("In metres per second:", to(speed, "m/s"));
+
+let cost_per_km = 25 rs / 1 km;    # cost of the coaster per km
+print("Trip cost:", cost_per_km * distance);
+
+print("1500 m is more than 1 km?", 1500 m > 1 km);
+print(5 km + 250 m);
+
+# Try this to see a unit error: print(5 km + 2 kg);

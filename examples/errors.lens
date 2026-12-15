@@ -1,0 +1,4 @@
+# This program shows how CodeLens reports errors
+let items = [1, 2, 3];
+print("About to read item 10...");
+print(items[10]);

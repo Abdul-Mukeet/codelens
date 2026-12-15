@@ -1,0 +1,21 @@
+# Recursive and loop versions of Fibonacci
+fn fib(n) {
+    if (n < 2) { return n; }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fn fib_list(count) {
+    let result = [];
+    let a = 0;
+    let b = 1;
+    for (i in range(count)) {
+        push(result, a);
+        let next = a + b;
+        a = b;
+        b = next;
+    }
+    return result;
+}
+
+print("fib(15) =", fib(15));
+print("First 12:", fib_list(12));
